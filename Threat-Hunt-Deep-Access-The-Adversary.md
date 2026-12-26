@@ -12,7 +12,6 @@ This report includes:
 - 📅 Timeline reconstruction of adversarial activity across **`Endpoint`** and **desktop-6235pr2**
 - 📜 Detailed queries using Microsoft 365 Defender Advanced Hunting (KQL)
 - 🧠 MITRE ATT&CK mapping to understand TTP alignment
-- 💠 Diamond Model analysis for adversary profiling
 - 🧪 Evidence-based summaries supporting each flag and behavior discovered
 
 
@@ -29,6 +28,9 @@ This report includes:
 
 **Attack Simulation Patform:**
 -Miter Caldera
+
+<img width="1893" height="950" alt="image" src="https://github.com/user-attachments/assets/57c057fd-eae0-4893-a210-b87acad4bc7c" />
+
 
 ---
 
