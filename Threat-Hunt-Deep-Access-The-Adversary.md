@@ -37,7 +37,7 @@ This report includes:
 | Flag | Objective Description | Finding |
 |------|------------------------|---------|
 | 1 | Initial infection vector (low event volume device) | `desktop-6235pr2` was the first targeted machine |
-| 2 | First suspicious PowerShell activity | Timestamp:`2026-12-25T00:10:24:09Z` |
+| 2 | First suspicious Encoded PowerShell activity | Timestamp:`2026-12-25T00:10:24:09Z` |
 | 3 | OS Credential Dumping: LSASS Memory MimiKats Funcations| Powershell: `Get-Win32Functions","Get-ProcAddress","Get-Win32Types","Get-Win32Constants","Invoke-MemoryLoadLibrary"` |
 | 4 | Discovery | Opearations: `System Owner/User Discovery` Process Discovry `View admin sharing` `Discover Antivirus Program` `Identify Firewall` |
 | 5 | Registry persistence | Registry Key: `HKLM\...\TaskCache\Tree\SimC2Task` |
@@ -86,7 +86,7 @@ DeviceProcessEvents
 The device desktop-6235pr2 stood out with significantly fewer logged processes aligning with the behavior of a temporary virtual machine likely used as an initial beachhead.
 
 
-### 🕵️‍♂️ Flag 1: First suspicious PowerShell activity(PowerShell Invoke MimiKats)
+### 🕵️‍♂️ Flag 1: First suspicious Encoded PowerShell activity(PowerShell Invoke MimiKats)
 
 **Objective:**  
 Pinpoint the earliest suspicious PowerShell activity that marks the intruder's possible entry.
@@ -255,13 +255,63 @@ DeviceProcessEvents
 Detect whether the adversary Doing any View admin sharing Discovery.
 
 **Flag Value:**  
-` $env:USERNAME`
+"Get-SmbShare | ConvertTo-Json"
 
 **Detection Strategy:**  
-We reviewed `DeviceProcessEvents` for the device `**desktop-6235pr2**`, focusing on adversary run activity like System Owner/User Discovery
+We reviewed `DeviceProcessEvents` for the device `**desktop-6235pr2**`, focusing on adversary run activity like View admin Sharing 
 
 
 **KQL Query:**
+DeviceProcessEvents
+| where Timestamp > ago(7d)
+| where FileName in~ ("powershell.exe", "pwsh.exe")
+| where ProcessCommandLine contains "Get-SmbShare | ConvertTo-Json"
+   |project
+    Timestamp,
+    DeviceName,
+    AccountName,
+    FileName,
+    ProcessCommandLine,
+    InitiatingProcessFileName,
+    InitiatingProcessCommandLine,
+    InitiatingProcessAccountName
+| order by Timestamp desc
+
+**Evidence**
+
+<img width="1580" height="413" alt="image" src="https://github.com/user-attachments/assets/d9a70b9a-343a-48cf-b43b-137edca5f787" />
+
+**D Discover Antivirus Program**
+
+**Objective:**  
+Detect whether the adversary  Discover Antivirus Program.
+
+**Flag Value:**  
+**powershell.exe -ExecutionPolicy Bypass -C "wmic /NAMESPACE:\\root\SecurityCenter2 PATH AntiVirusProduct GET /value"**
+
+**Detection Strategy:**  
+We reviewed `DeviceProcessEvents` for the device `**desktop-6235pr2**`, focusing on adversary run activity like Discover Antivirus Program
+**KQL**
+DeviceProcessEvents
+| where Timestamp > ago(7d)
+| where FileName =~ "wmic.exe"
+| where ProcessCommandLine contains "SecurityCenter2"
+| where ProcessCommandLine contains "AntiVirusProduct"
+| project
+    Timestamp,
+    DeviceName,
+    AccountName,
+    FileName,
+    ProcessCommandLine,
+    InitiatingProcessFileName,
+    InitiatingProcessCommandLine,
+    InitiatingProcessAccountName,
+    ProcessId,
+    InitiatingProcessId
+| order by Timestamp desc
+
+**Evidence**
+<img width="1787" height="340" alt="image" src="https://github.com/user-attachments/assets/8a5cb7af-6323-4e17-bb49-ed9b0def1d19" />
 
 ### 🗓️ Flag 4: Scheduled Task Persistence
 
