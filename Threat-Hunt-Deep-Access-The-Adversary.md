@@ -218,7 +218,6 @@ DeviceProcessEvents
 **Why This Matters:**
 Detect whether the adversary used Process Discovery.
 
-**B Process Discovry**
 **Flag Value:**  
 "Win32_Process"`
 "GetOwner"
@@ -228,7 +227,7 @@ Detect whether the adversary used Process Discovery.
 Any Adversary Discover the Process in the environment 
 
 
-**KQL**
+```kql
 DeviceProcessEvents
 | where Timestamp > ago(7d)
 | where FileName in~ ("powershell.exe", "pwsh.exe")
@@ -245,7 +244,7 @@ DeviceProcessEvents
     InitiatingProcessCommandLine,
     InitiatingProcessAccountName
 | order by Timestamp desc
-
+```
 **Evidence** 
 <img width="1740" height="438" alt="image" src="https://github.com/user-attachments/assets/2c78a4ba-b909-4c99-8778-0d84eb8d3d3c" />
 
@@ -261,7 +260,7 @@ Detect whether the adversary Doing any View admin sharing Discovery.
 We reviewed `DeviceProcessEvents` for the device `**desktop-6235pr2**`, focusing on adversary run activity like View admin Sharing 
 
 
-**KQL Query:**
+```kql
 DeviceProcessEvents
 | where Timestamp > ago(7d)
 | where FileName in~ ("powershell.exe", "pwsh.exe")
@@ -276,7 +275,7 @@ DeviceProcessEvents
     InitiatingProcessCommandLine,
     InitiatingProcessAccountName
 | order by Timestamp desc
-
+```
 **Evidence**
 
 <img width="1580" height="413" alt="image" src="https://github.com/user-attachments/assets/d9a70b9a-343a-48cf-b43b-137edca5f787" />
@@ -291,7 +290,8 @@ Detect whether the adversary  Discover Antivirus Program.
 
 **Detection Strategy:**  
 We reviewed `DeviceProcessEvents` for the device `**desktop-6235pr2**`, focusing on adversary run activity like Discover Antivirus Program
-**KQL**
+
+```kql
 DeviceProcessEvents
 | where Timestamp > ago(7d)
 | where FileName =~ "wmic.exe"
@@ -309,7 +309,7 @@ DeviceProcessEvents
     ProcessId,
     InitiatingProcessId
 | order by Timestamp desc
-
+```
 **Evidence**
 <img width="1787" height="340" alt="image" src="https://github.com/user-attachments/assets/8a5cb7af-6323-4e17-bb49-ed9b0def1d19" />
 
