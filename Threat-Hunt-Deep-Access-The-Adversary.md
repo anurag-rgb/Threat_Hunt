@@ -12,7 +12,11 @@ This report includes:
 - 📅 Timeline reconstruction of adversarial activity across **`Endpoint`** and **desktop-6235pr2**
 - 📜 Detailed queries using Microsoft 365 Defender Advanced Hunting (KQL)
 - 🧠 MITRE ATT&CK mapping to understand TTP alignment
-- 🧪 Evidence-based summaries supporting each flag and behavior discovered
+- 🧪 Evidence-based summaries supporting each flag and behavior discovered**
+
+                                                               **Lab Architecture**
+  
+<img width="1846" height="2898" alt="image" src="https://github.com/user-attachments/assets/0ddec8ac-ecf8-40eb-943d-52e173feaef8" />
 
 
 ---
