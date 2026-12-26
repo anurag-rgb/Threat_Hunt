@@ -39,7 +39,7 @@ This report includes:
 | 1 | Initial infection vector (low event volume device) | `desktop-6235pr2` was the first targeted machine |
 | 2 | First suspicious PowerShell activity | Timestamp:`2026-12-25T00:10:24:09Z` |
 | 3 | OS Credential Dumping: LSASS Memory MimiKats Funcations| Powershell: `Get-Win32Functions","Get-ProcAddress","Get-Win32Types","Get-Win32Constants","Invoke-MemoryLoadLibrary"` |
-| 4 | Scheduled task creation | TaskName: `SimC2Task` created via `schtasks.exe` |
+| 4 | Discovery | Opearations: `System Owner/User Discovery` Process Discovry `View admin sharing` `Discover Antivirus Program` `Identify Firewall` |
 | 5 | Registry persistence | Registry Key: `HKLM\...\TaskCache\Tree\SimC2Task` |
 | 6 | Encoded PowerShell | `powershell.exe -EncodedCommand ...` |
 | 7 | PowerShell downgrade attempt | `powershell.exe -Version 2 -ExecutionPolicy Bypass` |
@@ -95,7 +95,7 @@ Pinpoint the earliest suspicious PowerShell activity that marks the intruder's p
 Initial signs of PowerShell usage that deviate from normal operational behavior. This could include execution via encoded commands, suspicious paths, or unusual launch methods.
 
 **Detection Strategy:**  
-We filtered PowerShell executions on the entry device `acolyte756` and sorted the events chronologically to locate the earliest instance.
+We filtered PowerShell executions on the entry device `**desktop-6235pr2**` and sorted the events chronologically to locate the earliest instance.
 
 **KQL Query:**
 ```kql
@@ -120,68 +120,148 @@ DeviceProcessEvents
 **Why This Matters:**
 This timestamp (2026-12-25T00:10:24:09Z) marks the initial use of PowerShell. This invocation runs PowerShell silently, A key indicator of suspicious scripting activity that may have kicked off the broader intrusion sequence.
 
-### 🌐 Flag 2: Suspicious Outbound Signal
+### 🌐 Flag 2: OS Credential Dumping: LSASS Memory MimiKats Funcations
 
 **Objective:**  
 Confirm an unusual outbound communication attempt from a potentially compromised host.
 
 **Flag Value:**  
-`eoqsu1hq6e9ulga.m.pipedream.net`
+Powershell: `Get-Win32Functions","Get-ProcAddress","Get-Win32Types","Get-Win32Constants","Invoke-MemoryLoadLibrary......"` 
 
 **What to Hunt:**  
-Look for external network connections from the host `acolyte756` to public or unrecognized domains — particularly those that may be command-and-control (C2) endpoints.
+Look for the Suspicious  MimiKats  Funcation Which is execute by the Powershell for Credential Access
 
 **Detection Strategy:**  
-We filtered network activity on `acolyte756` within the relevant time window, then isolated remote connections made by LOLBins or scripting engines (PowerShell, CMD, WScript, etc.) to suspicious external destinations.
+We filtered DeviceEvent on `desktop-6235pr2`, For Powershell Sispicious Functioin Execution Followed by MimiKats
 
 **KQL Query:**
 ```kql
-DeviceNetworkEvents
-| where DeviceName contains "acolyte756"
-| where Timestamp between (datetime(2025-05-23T00:00:00Z)..datetime(2025-05-25T23:59:59Z))
-| where RemoteUrl != "" or RemoteIPType == "Public"
-| where InitiatingProcessFileName has_any ("powershell.exe", "cmd.exe", "wscript.exe", "mshta.exe")
-| project RemoteIP, RemoteUrl, DeviceName, InitiatingProcessFileName, InitiatingProcessCommandLine, ReportId, Timestamp
-| order by Timestamp asc
+let FunctionIndicators = dynamic([
+    "Get-Win32Functions",
+    "Get-ProcAddress",
+    "Get-Win32Types",
+    "Get-Win32Constants",
+    "Invoke-MemoryLoadLibrary",
+    "Get-PEBasicInfo",
+    "Get-ImageNtHeaders",
+    "Get-PEDetailedInfo",
+    "Copy-Sections",
+    "Update-MemoryAddresses",
+    "Import-DllImports",
+    "Update-MemoryProtectionFlags",
+    "Get-VirtualProtectValue",
+    "Get-MemoryProcAddress",
+    "Invoke-MemoryFreeLibrary"
+]);
+DeviceEvents
+| where Timestamp > ago(24h)
+| where ActionType == "PowerShellCommand"
+| extend PowerShellCommand = tostring(parse_json(AdditionalFields).Command)
+| where PowerShellCommand in~ (FunctionIndicators)
+| summarize ObservedFunctions = make_set(PowerShellCommand),
+            EventCount = count()
+    by DeviceName, DeviceId, InitiatingProcessFileName,
+       InitiatingProcessCommandLine,
+       InitiatingProcessParentFileName,
+       InitiatingProcessAccountName
+| order by EventCount desc
 ```
 **Evidence:**
 
-![Screenshot 2025-06-08 154641](https://github.com/user-attachments/assets/6251de70-2972-49a7-8910-355b9d00d23a)
+<img width="1678" height="619" alt="image" src="https://github.com/user-attachments/assets/6b2c53f3-50d1-499f-889e-fa7a76d850a4" />
+
+
 
 **Why This Matters:**
-The domain eoqsu1hq6e9ulga.m.pipedream.net was contacted via PowerShell from a system with no business context for such communication. This domain resembles a known technique for simulating beaconing or acting as a placeholder for dynamic C2 infrastructure. The metaphor “hollow tube” in the hint refers to a beaconing channel without obvious data flow.
+If PowerShell executes functions associated with PE parsing, API resolution, and memory-based loading, this activity may indicate reflective loading or suspicious in-memory execution and warrants investigation.
 
-### 🛠️ Flag 3: Registry-Based Autorun Setup
+### 🛠️ Flag 3: System Discovery ---> System Owner/User Discovery,Process Discovry,View admin sharing,Discover Antivirus Program,Identify Firewall
+
+**A System Owner/User Discovery**
 
 **Objective:**  
-Detect whether the adversary used registry-based mechanisms to gain persistence.
+Detect whether the adversary used System Owner/User Discovery.
 
 **Flag Value:**  
-`C2.ps1`
-
-**What to Hunt:**  
-Search for newly created or modified registry values in autorun paths that execute suspicious files or scripts, especially PowerShell scripts in public directories.
+` $env:USERNAME`
 
 **Detection Strategy:**  
-We reviewed `DeviceRegistryEvents` for the device `acolyte756`, focusing on changes to the well-known autorun key path: HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Run
+We reviewed `DeviceProcessEvents` for the device `**desktop-6235pr2**`, focusing on adversary run activity like System Owner/User Discovery
 
-There, we identified the file `C2.ps1` being referenced via PowerShell in the registry value, a clear sign of persistence.
+
 
 **KQL Query:**
 ```kql
-DeviceRegistryEvents
-| where DeviceName contains "acolyte756"
-| where RegistryKey startswith @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\"
-| order by Timestamp asc
-| project Timestamp, DeviceName, RegistryKey, RegistryValueName, RegistryValueData, InitiatingProcessCommandLine
+DeviceProcessEvents
+| where Timestamp > ago(7d)
+| where FileName in~ ("powershell.exe", "pwsh.exe")
+| where ProcessCommandLine contains "$env:USERNAME"
+    or ProcessCommandLine contains "whoami"
+    or ProcessCommandLine contains "Get-LocalUser"
+    |summarize UserDiscovery = make_set (ProcessCommandLine,10) by
+    Timestamp,
+    DeviceName,
+    AccountName,
+    FileName,
+    ProcessCommandLine,
+    InitiatingProcessFileName,
+    InitiatingProcessCommandLine,
+    InitiatingProcessAccountName
+| order by Timestamp desc
 ```
 **Evidence:**
 
-![Screenshot 2025-06-08 155119](https://github.com/user-attachments/assets/5a27ba1d-515b-457d-892f-3b8e6c7ba545)
+<img width="1668" height="339" alt="image" src="https://github.com/user-attachments/assets/75be0208-de61-4137-b053-0f1077d480f6" />
 
+**B Process Discovery**
 
 **Why This Matters:**
-The script C2.ps1 was set to auto-run via both registry and scheduled task creation. This double persistence strategy enhances stealth and guarantees execution upon user logon or system reboot.
+Detect whether the adversary used Process Discovery.
+
+**B Process Discovry**
+**Flag Value:**  
+"Win32_Process"`
+"GetOwner"
+"Get-Process"
+
+**What to Hunt:**  
+Any Adversary Discover the Process in the environment 
+
+
+**KQL**
+DeviceProcessEvents
+| where Timestamp > ago(7d)
+| where FileName in~ ("powershell.exe", "pwsh.exe")
+| where ProcessCommandLine contains "Win32_Process"
+    or ProcessCommandLine contains "GetOwner"
+    or ProcessCommandLine contains "Get-Process"
+   |project
+    Timestamp,
+    DeviceName,
+    AccountName,
+    FileName,
+    ProcessCommandLine,
+    InitiatingProcessFileName,
+    InitiatingProcessCommandLine,
+    InitiatingProcessAccountName
+| order by Timestamp desc
+
+**Evidence** 
+<img width="1740" height="438" alt="image" src="https://github.com/user-attachments/assets/2c78a4ba-b909-4c99-8778-0d84eb8d3d3c" />
+
+**C View admin sharing Discovery**
+
+**Objective:**  
+Detect whether the adversary Doing any View admin sharing Discovery.
+
+**Flag Value:**  
+` $env:USERNAME`
+
+**Detection Strategy:**  
+We reviewed `DeviceProcessEvents` for the device `**desktop-6235pr2**`, focusing on adversary run activity like System Owner/User Discovery
+
+
+**KQL Query:**
 
 ### 🗓️ Flag 4: Scheduled Task Persistence
 
