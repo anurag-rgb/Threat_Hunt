@@ -352,16 +352,18 @@ DeviceProcessEvents
 ### 🗓️ Flag 4: Scheduled Task Persistence
 
 **Objective:**  
-Investigate the presence of alternate autorun methods used by the intruder.
+Identify whether the adversary created a scheduled task to maintain access to the compromised device.
 
 **Flag Value:**  
 `schtasks.exe" /create /tn IntelSvc /tr C:\Users\Endpoint\AppData\Roaming\Intel\sideload_test\version.dll /sc onlogon /rl limited /f`
 
-**What to Hunt:**  
-Verify if scheduled tasks were created in the system that could enable persistence, especially those tied to attacker-controlled scripts or binaries.
+**What to Hunt:**
+Look for newly created scheduled tasks that execute suspicious scripts or binaries. Tasks configured to run whenever a user logs in may allow an adversary to maintain access even after the system restarts or the user logs in again.
 
-**Detection Strategy:**  
-We queried registry key creation activity on `**desktop-6235pr2**`, specifically targeting the Windows Task Scheduler’s internal registry structure. The presence of a task entry within the hierarchy indicates a newly registered task.
+**Detection Strategy:**
+We reviewed DeviceProcessEvents on the suspected entry device desktop-6235pr2.
+We searched for executions of schtasks.exe containing the /create, /sc onlogon, and /tr arguments. These indicators help identify scheduled tasks configured to execute a specific file during user logon.
+We also reviewed the task name and execution path to identify potentially suspicious entries.
 
 **KQL Query:**
 ```kql
@@ -386,23 +388,28 @@ DeviceProcessEvents
 <img width="1767" height="313" alt="image" src="https://github.com/user-attachments/assets/d703b4fc-e2a9-4de2-8762-8bef1d858fce" />
 
 
-**Why This Matters:**
-The use of a scheduled task alongside registry persistence provides redundancy, increasing the malware's chance of executing reliably while remaining under the radar.
 
 
 ### 🧩 Flag 5: Registry persistence
 
 **Objective:**  
-Detect attempts to embed control mechanisms within system configuration.
+Identify whether the adversary modified Windows Registry autorun entries to maintain access to the compromised system.
 
 **Flag Value:**  
 `"C:\Users\Endpoint\AppData\Roaming\Intel\sideload_test\version.dl"`
 
-**What to Hunt:**  
-Registry entries under autorun paths (`Run`, `TaskCache`, etc.) that reference `.ps1`, `.exe`, or `.lnk` files located in `C:\Users\Public`, `%APPDATA%`, or other shared directories, especially those not previously observed on the system.
+**What to Hunt:**
+Look for suspicious registry entries under autorun locations such as Run and RunOnce.
+Pay particular attention to registry values that reference unusual scripts or executables located in directories such as:
 
-**Detection Summary:**  
-A registry value was identified on the `victor-disa-vm` host that executes a PowerShell script located at `C:\Users\Public\savepoint_sync.ps1`. This aligns with the previously observed lateral entry (`savepoint_sync.lnk`) and confirms persistence registration shortly after file drop.
+%APPDATA%
+%TEMP%
+C:\Users\Public
+
+**Detection Strategy:**
+We reviewed DeviceRegistryEvents to identify registry values created or modified under Windows autorun locations.
+We searched for registry entries referencing scripts, DLLs, and executables stored in unusual directories. This helps identify possible persistence mechanisms used by an adversary.
+
 
 **KQL Query Used:**
 ```kql
@@ -436,10 +443,8 @@ DeviceRegistryEvents
 <img width="1774" height="399" alt="image" src="https://github.com/user-attachments/assets/867c5ddb-dd58-496b-9217-1adaeac2158f" />
 
 
-**Why This Matters:**
 
-**Registry-based persistence remains a common and effective technique for attackers to maintain access without needing login sessions. This PowerShell invocation matches known malicious patterns and directly ties back to the previously discovered .lnk artifact further confirming system compromise and attacker foothold.
-**---
+---
 
 ## 🎯 MITRE ATT&CK Technique Mapping
 
