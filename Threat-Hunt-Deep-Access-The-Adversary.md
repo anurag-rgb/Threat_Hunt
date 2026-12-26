@@ -39,9 +39,9 @@ This report includes:
 | 1 | Initial infection vector (low event volume device) | `desktop-6235pr2` was the first targeted machine |
 | 2 | First suspicious Encoded PowerShell activity | Timestamp:`2026-12-25T00:10:24:09Z` |
 | 3 | OS Credential Dumping: LSASS Memory MimiKats Funcations| Powershell: `Get-Win32Functions","Get-ProcAddress","Get-Win32Types","Get-Win32Constants","Invoke-MemoryLoadLibrary"` |
-| 4 | Discovery | Opearations: `System Owner/User Discovery` Process Discovry `View admin sharing` `Discover Antivirus Program` `Identify Firewall` |
-| 5 | Registry persistence | Registry Key: `HKLM\...\TaskCache\Tree\SimC2Task` |
-| 6 | Encoded PowerShell | `powershell.exe -EncodedCommand ...` |
+| 4 | Discovery | Opearations: `System Owner/User Discovery` Process Discovry `View admin sharing` `Discover Antivirus Program` |
+| 5 | Registry persistence | Registry Key: `HKCU\...\SOFTWARE\Microsoft\Windows\CurrentVersion\Run` |
+| 6 | Scheduled task creation | `schtasks.exe" /create /tn IntelSvc /tr C:\Users\Endpoint\AppData\Roaming\Intel\sideload_test\version.dll /sc onlogon /rl limited /f...` |
 | 7 | PowerShell downgrade attempt | `powershell.exe -Version 2 -ExecutionPolicy Bypass` |
 | 8 | Lateral movement | Next device: `victor-disa-vm` |
 | 9 | Lateral artifact | File: `savepoint_sync.ps1` |
@@ -175,7 +175,7 @@ DeviceEvents
 **Why This Matters:**
 If PowerShell executes functions associated with PE parsing, API resolution, and memory-based loading, this activity may indicate reflective loading or suspicious in-memory execution and warrants investigation.
 
-### 🛠️ Flag 3: System Discovery ---> System Owner/User Discovery,Process Discovry,View admin sharing,Discover Antivirus Program,Identify Firewall
+### 🛠️ Flag 3: System Discovery ---> System Owner/User Discovery,Process Discovry,View admin sharing,Discover Antivirus Program
 
 **A System Owner/User Discovery**
 
@@ -319,29 +319,40 @@ DeviceProcessEvents
 Investigate the presence of alternate autorun methods used by the intruder.
 
 **Flag Value:**  
-`HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree\SimC2Task`
+`schtasks.exe" /create /tn IntelSvc /tr C:\Users\Endpoint\AppData\Roaming\Intel\sideload_test\version.dll /sc onlogon /rl limited /f`
 
 **What to Hunt:**  
 Verify if scheduled tasks were created in the system that could enable persistence, especially those tied to attacker-controlled scripts or binaries.
 
 **Detection Strategy:**  
-We queried registry key creation activity on `acolyte756`, specifically targeting the Windows Task Scheduler’s internal registry structure. The presence of a task entry within the `TaskCache\Tree\` hierarchy indicates a newly registered task.
+We queried registry key creation activity on `**desktop-6235pr2**`, specifically targeting the Windows Task Scheduler’s internal registry structure. The presence of a task entry within the hierarchy indicates a newly registered task.
 
 **KQL Query:**
 ```kql
-DeviceRegistryEvents
-| where DeviceName contains "acolyte756"
-| where RegistryKey startswith @"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Schedule\TaskCache\Tree"
-| project Timestamp, DeviceName, RegistryKey, RegistryValueName, RegistryValueData, InitiatingProcessFileName
-| order by Timestamp asc
+DeviceProcessEvents
+| where Timestamp > ago(7d)
+| where FileName =~ "schtasks.exe"
+| where ProcessCommandLine has "/create"
+| where ProcessCommandLine has "/sc onlogon"
+| where ProcessCommandLine has "/tr"
+| project
+    Timestamp,
+    DeviceName,
+    AccountName,
+    ProcessCommandLine,
+    InitiatingProcessFileName,
+    InitiatingProcessCommandLine,
+    InitiatingProcessAccountName
+| order by Timestamp desc
 ```
 **Evidence:**
 
-![Screenshot 2025-06-08 155816](https://github.com/user-attachments/assets/94f48987-1c85-486c-8be0-aec64ccd3a08)
+<img width="1767" height="313" alt="image" src="https://github.com/user-attachments/assets/d703b4fc-e2a9-4de2-8762-8bef1d858fce" />
+
 
 
 **Why This Matters:**
-The use of a scheduled task (SimC2Task) alongside registry persistence provides redundancy, increasing the malware's chance of executing reliably while remaining under the radar.
+The use of a scheduled task alongside registry persistence provides redundancy, increasing the malware's chance of executing reliably while remaining under the radar.
 
 ### 🧪 Flag 5: Obfuscated PowerShell Execution
 
@@ -440,43 +451,13 @@ DeviceProcessEvents
 Lateral movement is a crucial stage of adversary operations. Detecting outbound interactions with other internal hosts helps identify spread potential, persistence expansion, or pivoting behavior that might otherwise be missed.
 
 
-### 🧩 Flag 8: Entry Indicators on Second Host
-
-**Objective:**  
-Identify the subtle digital footprints left during a pivot.
-
-**Flag Value:**  
-`savepoint_sync.lnk`
-
-**What to Hunt:**  
-Search for suspicious file creations on the second machine, especially `.lnk` (shortcut) files with names related to *sync*, *stage*, or *checkpoint*. These filenames often mark the drop-point for follow-on access or automation triggers.
-
-**Detection Summary:**  
-On the secondary system `victor-disa-vm`, a `.lnk` file named `savepoint_sync.lnk` was created in the user's recent folder. This artifact strongly suggests the system was accessed with intent to stage or sync malicious tools post-lateral movement.
-
-**Evidence:**
-
-![Screenshot 2025-06-08 162345](https://github.com/user-attachments/assets/c25daadc-a23b-4dcf-92e1-84e4a20c1201)
-
-**KQL Query Used:**
-```kql
-DeviceFileEvents
-| where DeviceName contains "victor-disa-vm"
-| where FileName contains "point" or FileName contains "stage" or FileName contains "sync"
-```
-
-**Why This Matters:**
-Even minor artifacts like .lnk files in user profile directories can signify pivot points or attacker-created shortcuts for automated execution. In this case, savepoint_sync.lnk likely points to either a payload or a post-access script and provides a trace of lateral movement confirmation.
-
-
-
-### 🧩 Flag 8.1: Persistence Registration on Entry
+### 🧩 Flag 8.1: Registry persistence
 
 **Objective:**  
 Detect attempts to embed control mechanisms within system configuration.
 
 **Flag Value:**  
-`powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\Public\savepoint_sync.ps1"`
+`"C:\Users\Endpoint\AppData\Roaming\Intel\sideload_test\version.dl"`
 
 **What to Hunt:**  
 Registry entries under autorun paths (`Run`, `TaskCache`, etc.) that reference `.ps1`, `.exe`, or `.lnk` files located in `C:\Users\Public`, `%APPDATA%`, or other shared directories, especially those not previously observed on the system.
@@ -487,22 +468,34 @@ A registry value was identified on the `victor-disa-vm` host that executes a Pow
 **KQL Query Used:**
 ```kql
 DeviceRegistryEvents
-| where DeviceName contains "victor-disa"
-| where RegistryKey has_any (
-    "Software\\Microsoft\\Windows\\CurrentVersion\\Run",
-    "Policies",
-    "TaskCache",
-    "Shell", 
-    "Windows\\CurrentVersion\\Explorer"
+| where Timestamp > ago(7d)
+| where ActionType == "RegistryValueSet"
+| where RegistryKey contains @"\CurrentVersion\Run"
+    or RegistryKey contains @"\CurrentVersion\RunOnce"
+| where RegistryValueData has_any (
+    @"\AppData\",
+    @"\Temp\",
+    ".dll",
+    ".ps1",
+    ".vbs",
+    ".js"
 )
-| where RegistryValueData has_any ("powershell", ".ps1", "cmd.exe", ".lnk", "AppData", "Public")
-| project Timestamp, DeviceName, RegistryKey, RegistryValueName, RegistryValueData, InitiatingProcessCommandLine
-| order by Timestamp asc
+| project
+    Timestamp,
+    DeviceName,
+    InitiatingProcessAccountName,
+    InitiatingProcessFileName,
+    InitiatingProcessCommandLine,
+    RegistryKey,
+    RegistryValueName,
+    RegistryValueData
+| order by Timestamp desc
 ```
 
 **Evidence:**
 
-![Screenshot 2025-06-08 163204](https://github.com/user-attachments/assets/d35367a9-013e-4f86-874c-50932c288b6c)
+<img width="1774" height="399" alt="image" src="https://github.com/user-attachments/assets/867c5ddb-dd58-496b-9217-1adaeac2158f" />
+
 
 **Why This Matters:**
 Registry-based persistence remains a common and effective technique for attackers to maintain access without needing login sessions. This PowerShell invocation matches known malicious patterns and directly ties back to the previously discovered .lnk artifact further confirming system compromise and attacker foothold.
