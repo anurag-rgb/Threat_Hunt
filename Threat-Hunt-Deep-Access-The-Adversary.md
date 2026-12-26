@@ -33,7 +33,7 @@ This report includes:
 **Attack Simulation Patform:**
 -Miter Caldera
 
-<img width="1893" height="950" alt="image" src="https://github.com/user-attachments/assets/57c057fd-eae0-4893-a210-b87acad4bc7c" />
+<img width="1899" height="943" alt="image" src="https://github.com/user-attachments/assets/a3b56d29-d91e-4cae-9a36-020134e92379" />
 
 
 ---
@@ -53,13 +53,14 @@ This report includes:
 ### 🏁 Flag 0: Starting Point – Entry Device Identification
 
 **Objective:**  
-Determine the initial point of compromise by identifying newly created virtual machines that were only active for a short period before deletion. These devices will have minimal process logs, making them ideal starting points for a threat hunt.
+Identify a device that may be a starting point for the investigation. We look for devices with unusually low process activity, as they may indicate limited or short-lived activity.
 
 **Flag Value:**  
-`acolyte756`
+`desktop-6235pr2`
 
 **Detection Strategy:**  
-We queried the number of recorded process events per device over a focused timeframe. Devices with unusually low process counts are indicative of ephemeral activity, potentially short-lived staging environments for adversary operations.
+We checked the number of process events recorded for each device during the last 24 hours. Devices with fewer process events were reviewed as potential starting points for further investigation.
+A low process count does not confirm that a device is compromised or newly created. It is only an initial indicator that helps us decide which devices to investigate further.
 
 **KQL Query:**
 ```kql
@@ -76,22 +77,18 @@ DeviceProcessEvents
 <img width="520" height="870" alt="image" src="https://github.com/user-attachments/assets/1390bdc3-af2e-4cf8-aaed-3a4a1f5e7da2" />
 
 
-
-
-**Why This Matters:**
-The device desktop-6235pr2 stood out with significantly fewer logged processes aligning with the behavior of a temporary virtual machine likely used as an initial beachhead.
-
-
 ### 🕵️‍♂️ Flag 1: First suspicious Encoded PowerShell activity(PowerShell Invoke MimiKats)
 
 **Objective:**  
-Pinpoint the earliest suspicious PowerShell activity that marks the intruder's possible entry.
+Identify the earliest suspicious PowerShell activity on the entry device that may indicate the beginning of adversary activity.
 
 **What to Hunt:**  
-Initial signs of PowerShell usage that deviate from normal operational behavior. This could include execution via encoded commands, suspicious paths, or unusual launch methods.
+Look for unusual PowerShell execution, such as encoded commands, execution policy bypasses, suspicious download activity, or commands that may indicate the use of tools like Mimikatz.
 
 **Detection Strategy:**  
-We filtered PowerShell executions on the entry device `**desktop-6235pr2**` and sorted the events chronologically to locate the earliest instance.
+We filtered PowerShell-related process events on the suspected entry device desktop-6235pr2.
+We searched for suspicious command-line arguments, including -EncodedCommand, -ExecutionPolicy Bypass, download-related commands, URLs, and references to Mimikatz.
+We then sorted the results by timestamp to identify the earliest suspicious activity.
 
 **KQL Query:**
 ```kql
@@ -113,22 +110,33 @@ DeviceProcessEvents
 <img width="1101" height="243" alt="image" src="https://github.com/user-attachments/assets/b9a08c68-40fe-4add-a2ee-c0d979f36e3c" />
 
 
-**Why This Matters:**
-This timestamp (2026-12-25T00:10:24:09Z) marks the initial use of PowerShell. This invocation runs PowerShell silently, A key indicator of suspicious scripting activity that may have kicked off the broader intrusion sequence.
 
-### 🌐 Flag 2: OS Credential Dumping: LSASS Memory MimiKats Funcations
+### 🔐 Flag 2: Suspicious PowerShell Functions – Possible LSASS Credential Accesss
 
 **Objective:**  
-Confirm an unusual outbound communication attempt from a potentially compromised host.
+Identify suspicious PowerShell functions that may indicate in-memory loading of a DLL or executable during an attempt to access sensitive process memory, such as LSASS.
 
 **Flag Value:**  
-Powershell: `Get-Win32Functions","Get-ProcAddress","Get-Win32Types","Get-Win32Constants","Invoke-MemoryLoadLibrary......"` 
+Suspicious PowerShell functions:
+
+**Get-Win32Functions**
+
+**Get-ProcAddress**
+
+**Get-Win32Types**
+
+**Get-Win32Constants**
+
+**Invoke-MemoryLoadLibrary**
 
 **What to Hunt:**  
-Look for the Suspicious  MimiKats  Funcation Which is execute by the Powershell for Credential Access
+Look for unusual PowerShell functions associated with loading executable code directly into memory. These functions may be used to load DLLs without writing them to disk.
+Such activity can be suspicious when combined with other indicators of credential access, particularly attempts to access LSASS memory.
 
 **Detection Strategy:**  
-We filtered DeviceEvent on `desktop-6235pr2`, For Powershell Sispicious Functioin Execution Followed by MimiKats
+We filtered PowerShell command events from the DeviceEvents table on the suspected entry device.
+We searched for function names associated with in-memory loading and Windows API interaction. The results were grouped to identify which functions were observed and how frequently they appeared.
+These findings provide indicators for further investigation. They do not independently confirm LSASS memory dumping or credential theft.
 
 **KQL Query:**
 ```kql
@@ -162,28 +170,36 @@ DeviceEvents
        InitiatingProcessAccountName
 | order by EventCount desc
 ```
+
 **Evidence:**
 
 <img width="1678" height="619" alt="image" src="https://github.com/user-attachments/assets/6b2c53f3-50d1-499f-889e-fa7a76d850a4" />
 
 
 
-**Why This Matters:**
-If PowerShell executes functions associated with PE parsing, API resolution, and memory-based loading, this activity may indicate reflective loading or suspicious in-memory execution and warrants investigation.
-
 ### 🛠️ Flag 3: System Discovery ---> System Owner/User Discovery,Process Discovry,View admin sharing,Discover Antivirus Program
 
-**A System Owner/User Discovery**
+**A. System Owner/User Discovery**
 
 **Objective:**  
-Detect whether the adversary used System Owner/User Discovery.
+Identify whether the adversary performed user or system owner discovery to understand which account was being used on the compromised device.
 
 **Flag Value:**  
 ` $env:USERNAME`
 
-**Detection Strategy:**  
-We reviewed `DeviceProcessEvents` for the device `**desktop-6235pr2**`, focusing on adversary run activity like System Owner/User Discovery
+**What to Hunt:**
+Look for commands commonly used to identify the current logged-in user or discover local user accounts, such as:
 
+$env:USERNAME
+
+whoami
+
+Get-LocalUser
+
+**Detection Strategy:**  
+Detection Strategy:
+We reviewed DeviceProcessEvents on the suspected entry device desktop-6235pr2.
+We searched for PowerShell commands that could reveal the current username or list local user accounts. This helps identify possible user discovery activity performed by the adversary.
 
 
 **KQL Query:**
@@ -209,18 +225,27 @@ DeviceProcessEvents
 
 <img width="1668" height="339" alt="image" src="https://github.com/user-attachments/assets/75be0208-de61-4137-b053-0f1077d480f6" />
 
-**B Process Discovery**
 
-**Why This Matters:**
-Detect whether the adversary used Process Discovery.
 
-**Flag Value:**  
-"Win32_Process"`
-"GetOwner"
-"Get-Process"
+**B. Process Discovery**
 
-**What to Hunt:**  
-Any Adversary Discover the Process in the environment 
+**Objective:**
+Identify whether the adversary attempted to discover running processes on the compromised device.
+
+**Flag Value:**
+
+Win32_Process
+
+GetOwner
+
+Get-Process
+
+**What to Hunt:**
+Look for PowerShell commands or Windows Management Instrumentation (WMI) queries used to list running processes and retrieve information about process owners.
+
+**Detection Strategy:**
+We reviewed DeviceProcessEvents on the suspected entry device desktop-6235pr2.
+We searched for PowerShell commands containing process discovery indicators such as Win32_Process, GetOwner, and Get-Process. These commands may help an adversary identify running applications, security tools, and other processes on the system.
 
 
 ```kql
@@ -244,16 +269,21 @@ DeviceProcessEvents
 **Evidence** 
 <img width="1740" height="438" alt="image" src="https://github.com/user-attachments/assets/2c78a4ba-b909-4c99-8778-0d84eb8d3d3c" />
 
-**C View admin sharing Discovery**
 
-**Objective:**  
-Detect whether the adversary Doing any View admin sharing Discovery.
+**C. Network Share Discovery – View Administrative Shares**
 
-**Flag Value:**  
-"Get-SmbShare | ConvertTo-Json"
+**Objective:**
+Identify whether the adversary attempted to discover SMB network shares on the compromised device, including shares that may be used for administrative access.
 
-**Detection Strategy:**  
-We reviewed `DeviceProcessEvents` for the device `**desktop-6235pr2**`, focusing on adversary run activity like View admin Sharing 
+**Flag Value:**
+Get-SmbShare | ConvertTo-Json
+
+**What to Hunt:**
+Look for PowerShell commands used to list SMB shares on a Windows system. Attackers may perform this activity to identify shared folders and possible paths for accessing other systems.
+
+**Detection Strategy:**
+We reviewed DeviceProcessEvents on the suspected entry device desktop-6235pr2.
+We searched for PowerShell commands containing Get-SmbShare to identify activity related to SMB share discovery. The results can help us understand whether the adversary was checking available network shares.
 
 
 ```kql
@@ -272,20 +302,28 @@ DeviceProcessEvents
     InitiatingProcessAccountName
 | order by Timestamp desc
 ```
+
 **Evidence**
 
 <img width="1580" height="413" alt="image" src="https://github.com/user-attachments/assets/d9a70b9a-343a-48cf-b43b-137edca5f787" />
 
-**D Discover Antivirus Program**
 
-**Objective:**  
-Detect whether the adversary  Discover Antivirus Program.
+**D. Security Software Discovery – Antivirus Discovery**
 
-**Flag Value:**  
-**powershell.exe -ExecutionPolicy Bypass -C "wmic /NAMESPACE:\\root\SecurityCenter2 PATH AntiVirusProduct GET /value"**
+**Objective:**
+Identify whether the adversary attempted to discover antivirus software installed on the compromised device.
 
-**Detection Strategy:**  
-We reviewed `DeviceProcessEvents` for the device `**desktop-6235pr2**`, focusing on adversary run activity like Discover Antivirus Program
+**Flag Value:**
+
+SecurityCenter2
+AntiVirusProduct
+
+**What to Hunt:**
+Look for commands used to query Windows Security Center and retrieve information about installed antivirus products. Attackers may perform this activity to identify security software running on the system.
+
+**Detection Strategy:**
+We reviewed DeviceProcessEvents on the suspected entry device desktop-6235pr2.
+We searched for WMIC commands containing SecurityCenter2 and AntiVirusProduct. These indicators may suggest that someone attempted to identify antivirus products registered with Windows Security Center.
 
 ```kql
 DeviceProcessEvents
@@ -306,8 +344,10 @@ DeviceProcessEvents
     InitiatingProcessId
 | order by Timestamp desc
 ```
+
 **Evidence**
 <img width="1787" height="340" alt="image" src="https://github.com/user-attachments/assets/8a5cb7af-6323-4e17-bb49-ed9b0def1d19" />
+
 
 ### 🗓️ Flag 4: Scheduled Task Persistence
 
@@ -346,9 +386,9 @@ DeviceProcessEvents
 <img width="1767" height="313" alt="image" src="https://github.com/user-attachments/assets/d703b4fc-e2a9-4de2-8762-8bef1d858fce" />
 
 
-
 **Why This Matters:**
 The use of a scheduled task alongside registry persistence provides redundancy, increasing the malware's chance of executing reliably while remaining under the radar.
+
 
 ### 🧩 Flag 5: Registry persistence
 
@@ -397,8 +437,9 @@ DeviceRegistryEvents
 
 
 **Why This Matters:**
-Registry-based persistence remains a common and effective technique for attackers to maintain access without needing login sessions. This PowerShell invocation matches known malicious patterns and directly ties back to the previously discovered .lnk artifact further confirming system compromise and attacker foothold.
----
+
+**Registry-based persistence remains a common and effective technique for attackers to maintain access without needing login sessions. This PowerShell invocation matches known malicious patterns and directly ties back to the previously discovered .lnk artifact further confirming system compromise and attacker foothold.
+**---
 
 ## 🎯 MITRE ATT&CK Technique Mapping
 
